@@ -346,7 +346,14 @@ async function lastFullRun(projectId: string): Promise<Date | null> {
   const [row] = await db
     .select({ at: max(aiRuns.createdAt) })
     .from(aiRuns)
-    .where(and(eq(aiRuns.projectId, projectId), eq(aiRuns.fullRun, true)));
+    .where(
+      and(
+        eq(aiRuns.projectId, projectId),
+        eq(aiRuns.fullRun, true),
+        // A run that could not start (no engine/agent online, budget) has no tasks: the next tick tries again.
+        sql`not (${aiRuns.status} = 'failed' and ${aiRuns.totalTasks} = 0)`,
+      ),
+    );
   return row?.at ?? null;
 }
 

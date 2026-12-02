@@ -43,6 +43,8 @@ export function HeaderMenus({ menus }: { menus: Menu[] }) {
     const el = panel(id);
     if (el && !el.matches(":popover-open")) {
       el.showPopover();
+      // Runs in an event handler, not during render.
+      // eslint-disable-next-line react-hooks/purity
       hoverOpened.current[id] = Date.now();
     }
   };

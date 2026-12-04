@@ -12,6 +12,8 @@
 #   --no-auto-update       Never self-update (update by re-running this installer)
 #   --no-autostart         Don't register launchd/systemd autostart (start it yourself)
 #   --dir <dir>            Install directory (default: ~/.autoseo-agent)
+#   --name <name>          Second agent on this machine for another AutoSEO instance (a-z, 0-9, -):
+#                          own service com.autoseo.agent.<name> and default dir ~/.autoseo-agent-<name>
 #   --uninstall            Stop the agent and remove it from this machine
 #
 # Local security policy (only you decide — the dashboard can never widen it):
@@ -36,7 +38,8 @@ MAX_PARALLEL=""
 NO_AUTO_UPDATE=0
 NO_AUTOSTART=0
 UNINSTALL=0
-INSTALL_DIR="${AUTOSEO_AGENT_HOME:-$HOME/.autoseo-agent}"
+NAME=""
+INSTALL_DIR=""
 LABEL="com.autoseo.agent"
 UNIT="autoseo-agent"
 
@@ -66,12 +69,21 @@ while [ $# -gt 0 ]; do
     --allow-remote-workdir) ALLOW_REMOTE_WORKDIR=1; shift ;;
     --dir) INSTALL_DIR="${2:-}"; shift 2 ;;
     --dir=*) INSTALL_DIR="${1#*=}"; shift ;;
+    --name) NAME="${2:-}"; shift 2 ;;
+    --name=*) NAME="${1#*=}"; shift ;;
     --uninstall) UNINSTALL=1; shift ;;
-    -h|--help) sed -n '2,20p' "$0" 2>/dev/null || true; exit 0 ;;
+    -h|--help) sed -n '2,22p' "$0" 2>/dev/null || true; exit 0 ;;
     *) die "Unknown option: $1" ;;
   esac
 done
 
+if [ -n "$NAME" ]; then
+  case "$NAME" in *[!a-z0-9-]*|-*) die "--name may only contain a-z, 0-9 and - (got: $NAME)" ;; esac
+  LABEL="$LABEL.$NAME"
+  UNIT="$UNIT-$NAME"
+  INSTALL_DIR="${INSTALL_DIR:-$HOME/.autoseo-agent-$NAME}"
+fi
+INSTALL_DIR="${INSTALL_DIR:-${AUTOSEO_AGENT_HOME:-$HOME/.autoseo-agent}}"
 HOST="${HOST%/}"
 OS="$(uname -s)"
 PLIST="$HOME/Library/LaunchAgents/$LABEL.plist"

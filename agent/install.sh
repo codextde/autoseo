@@ -330,4 +330,4 @@ echo
 printf '%s✓ AutoSEO agent %s installed.%s It shows up as online in your dashboard within a few seconds.\n' "$green$bold" "${VERSION:-}" "$reset"
 printf '  Logs:      tail -f %s/logs/agent.log\n' "$INSTALL_DIR"
 printf '  Status:    %s %s/agent.mjs status\n' "$NODE" "$INSTALL_DIR"
-printf '  Uninstall: curl -fsSL %s/install.sh | bash -s -- --uninstall\n' "$HOST"
+printf '  Uninstall: curl -fsSL %s/install.sh | bash -s -- --uninstall%s\n' "$HOST" "${NAME:+ --name $NAME}"

@@ -60,12 +60,14 @@ type Eligibility = {
   ownerUserId?: string | null;
   /** Status hint only: count agents of every workspace when no workspace is known. */
   anyWorkspace?: boolean;
+  /** Count agents seen within this window instead of the online threshold. */
+  seenWithinMs?: number;
 };
 
 async function countEligibleOnline(opts: Eligibility): Promise<number> {
   const settings = await getSetting("agents");
   if (!settings.enabled) return 0;
-  const since = new Date(Date.now() - offlineAfterSeconds(settings) * 1000);
+  const since = new Date(Date.now() - (opts.seenWithinMs ?? offlineAfterSeconds(settings) * 1000));
   const conditions = [eq(agents.enabled, true), isNotNull(agents.lastSeenAt), gt(agents.lastSeenAt, since), isNotNull(agents.firstCheckinAt)];
   if (opts.kind) conditions.push(sql`${agents.allowedKinds} @> ${JSON.stringify([opts.kind])}::jsonb`);
   if (opts.runtime === "claude") conditions.push(isNotNull(agents.claudeVersion));
@@ -100,6 +102,11 @@ export async function hasOnlineAgent(
       anyWorkspace: !workspaceId && !opts.kind,
     })) > 0
   );
+}
+
+/** True when an enabled agent that serves the workspace (or a shared one) checked in within `withinMs`. */
+export async function hasRecentlySeenAgent(workspaceId: string | null, withinMs: number): Promise<boolean> {
+  return (await countEligibleOnline({ workspaceId, seenWithinMs: withinMs })) > 0;
 }
 
 /**

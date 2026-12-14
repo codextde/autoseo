@@ -125,6 +125,14 @@ export async function failJob(job: JobRow, error: unknown, retryable = true) {
     .where(eq(jobs.id, job.id));
 }
 
+/** Puts a running job back in the queue until `runAt` without using up one of its attempts. */
+export async function deferJob(job: JobRow, runAt: Date, reason: string) {
+  await db
+    .update(jobs)
+    .set({ status: "queued", runAt, lockedBy: null, lockedAt: null, attempts: sql`greatest(${jobs.attempts} - 1, 0)`, lastError: reason })
+    .where(and(eq(jobs.id, job.id), eq(jobs.status, "running")));
+}
+
 /** Re-queues jobs whose worker died (locked for too long). */
 export async function recoverStaleJobs(staleAfterMs = 15 * 60_000) {
   const secs = Math.round(staleAfterMs / 1000);

@@ -10,6 +10,8 @@ import { getEngine, type EngineId } from "@/lib/engines";
 import { answerPrompt, EngineUnavailableError, getEngineAvailability, type AnswerResult } from "@/server/ai/engines";
 import { expandPromptMarkets, marketTaskKey } from "./markets";
 import { activeWorkspaceSql } from "@/server/cloud/tenancy";
+import { JobDeferredError } from "@/server/jobs/types";
+import { agentWaitUntil } from "./agent-wait";
 
 export type RunTrigger = "schedule" | "manual" | "prompt_added" | "api";
 
@@ -213,7 +215,10 @@ function errorText(err: unknown): string {
  * Handler body of the `ai.answer` job: asks the engine, stores/updates the day's answer and
  * enqueues its analysis. Records success/failure on the run. Throws a clear error on failure.
  */
-export async function processAnswerTask(payload: { runId?: string | null; promptId: string; engine: string; country?: string | null }): Promise<Record<string, unknown>> {
+export async function processAnswerTask(
+  payload: { runId?: string | null; promptId: string; engine: string; country?: string | null },
+  opts: { queuedAt?: Date } = {},
+): Promise<Record<string, unknown>> {
   const [row] = await db
     .select({ prompt: prompts, project: projects })
     .from(prompts)
@@ -258,6 +263,12 @@ export async function processAnswerTask(payload: { runId?: string | null; prompt
       if (!isTransient(err) || attempt === 1) break;
       await new Promise((r) => setTimeout(r, 5_000));
     }
+  }
+
+  // No local agent online (it restarts, sleeps or lost its network): wait for it instead of failing.
+  if (!result && opts.queuedAt) {
+    const until = await agentWaitUntil(lastErr, { workspaceId: project.workspaceId, queuedAt: opts.queuedAt });
+    if (until) throw new JobDeferredError(`Waiting for a local agent: ${errorText(lastErr)}`, until);
   }
 
   const answerDate = utcDay();
@@ -410,9 +421,9 @@ export async function runDueProjects(): Promise<{ started: string[]; skipped: nu
   return { started, skipped };
 }
 
-/** Runs whose jobs never reported back (worker crash, cancelled jobs) are closed after 6h. */
+/** Runs whose jobs never reported back (worker crash, cancelled jobs) are closed after 12h (answers may wait 6h for an agent). */
 async function closeStaleRuns() {
-  const cutoff = new Date(Date.now() - 6 * 3600_000);
+  const cutoff = new Date(Date.now() - 12 * 3600_000);
   await db
     .update(aiRuns)
     .set({

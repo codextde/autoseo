@@ -35,7 +35,8 @@ defineJob<{ projectId: string; trigger?: RunTrigger; promptIds?: string[]; userI
 
 /**
  * One prompt × one engine (× one market — `country`, set for multi-market prompts). Billed external
- * call → never retried by the queue (one internal retry for transient errors).
+ * call → never retried by the queue (one internal retry for transient errors). While no local agent
+ * is online the job goes back to the queue for up to 6h instead of failing.
  */
 defineJob<{ runId?: string | null; promptId: string; engine: string; country?: string | null }>({
   type: "ai.answer",
@@ -43,7 +44,7 @@ defineJob<{ runId?: string | null; promptId: string; engine: string; country?: s
   retryable: false,
   timeoutMs: 12 * 60_000,
   run: async (p, ctx) => {
-    const result = await processAnswerTask(p);
+    const result = await processAnswerTask(p, { queuedAt: ctx.job.createdAt });
     ctx.log("answered", p.engine, result);
     return result;
   },

@@ -28,3 +28,14 @@ export type Schedule = {
   /** Called on each tick; usually enqueues jobs. */
   tick: () => Promise<void>;
 };
+
+/** Thrown by a handler to put its job back in the queue until `runAt`; not counted as an attempt. */
+export class JobDeferredError extends Error {
+  constructor(
+    message: string,
+    public runAt: Date,
+  ) {
+    super(message);
+    this.name = "JobDeferredError";
+  }
+}

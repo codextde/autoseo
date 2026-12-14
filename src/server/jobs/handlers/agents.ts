@@ -6,18 +6,24 @@ import { newId } from "@/server/db/schema/_helpers";
 import { getSetting } from "@/server/settings";
 import { offlineAfterSeconds } from "@/server/agents/core";
 import { pruneAgentData, sweepAgentJobs } from "@/server/agents/jobs";
+import { alertLongOfflineAgents } from "@/server/agents/offline-alert";
 import { defineJob, defineSchedule } from "../define";
 import { enqueueJob } from "../queue";
 
 // Job handlers + schedules for the "agents" module.
 
-/** Offline detection, lost-job requeue, timeouts and queue expiry (cheap SQL, every 30s). */
+/** Offline detection, lost-job requeue, timeouts, queue expiry and offline alerts (cheap SQL, every 30s). */
 defineSchedule({
   name: "agents.sweep",
   cron: "*/30 * * * * *",
   tick: async () => {
     const stats = await sweepAgentJobs();
     if (stats.offline || stats.requeued || stats.timedOut || stats.expired) console.info("[agents] sweep", stats);
+    const alerted = await alertLongOfflineAgents().catch((err: unknown) => {
+      console.error("[agents] offline alert failed", err);
+      return 0;
+    });
+    if (alerted) console.info("[agents] offline alerts sent", alerted);
   },
 });
 

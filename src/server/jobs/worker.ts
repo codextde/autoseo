@@ -5,8 +5,9 @@ import { eq, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
 import { jobs } from "@/server/db/schema";
 import { getSetting } from "@/server/settings";
-import { claimJobs, completeJob, failJob, recoverStaleJobs, setJobProgress, type JobRow } from "./queue";
+import { claimJobs, completeJob, deferJob, failJob, recoverStaleJobs, setJobProgress, type JobRow } from "./queue";
 import { getHandlers, getSchedules } from "./define";
+import { JobDeferredError } from "./types";
 import "./registry";
 
 const WORKER_ID = `${os.hostname()}:${process.pid}`;
@@ -53,6 +54,11 @@ async function runOne(job: JobRow) {
     if (row?.status !== "cancelled") await completeJob(job.id, result);
     console.info(`[jobs] ✓ ${job.type} ${job.id} (${Date.now() - started}ms)`);
   } catch (err) {
+    if (err instanceof JobDeferredError) {
+      console.info(`[jobs] ↻ ${job.type} ${job.id} waits until ${err.runAt.toISOString()}: ${err.message}`);
+      await deferJob(job, err.runAt, err.message);
+      return;
+    }
     console.error(`[jobs] ✗ ${job.type} ${job.id}:`, err instanceof Error ? err.message : err);
     await failJob(job, err, handler.retryable !== false);
   } finally {

@@ -70,6 +70,17 @@ describe("search console generative AI scope", () => {
       expect(b.dimensionFilterGroups).toEqual([{ groupType: "and", filters: [{ dimension: "page", operator: "equals", expression: "https://example.com/b" }] }]);
   });
 
+  it("flags results that reach the row cap as truncated", async () => {
+    expect(await run({})).toMatchObject({ truncated: false });
+    const pages = Array.from({ length: 25_000 }, (_, n) => ({ keys: [`https://example.com/${n}`], clicks: 0, impressions: 1, ctr: 0 }));
+    http.httpJson.mockImplementation(async (_url: string, o: { body: { dimensions: string[] } }) =>
+      o.body.dimensions[0] === "date" ? { rows: [{ keys: ["2026-06-09"], clicks: 0, impressions: 30_000, ctr: 0 }] } : { rows: pages },
+    );
+    const r = await run({});
+    expect(r).toMatchObject({ truncated: true, totals: { impressions: 30_000 } });
+    expect((r as { notes: string[] }).notes.join(" ")).toMatch(/incomplete/);
+  });
+
   it("reports missing data as no_data", async () => {
     http.httpJson.mockResolvedValue({});
     const r = await run({});

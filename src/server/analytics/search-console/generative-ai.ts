@@ -30,6 +30,8 @@ export type GenerativeAiResult =
       clicksPct: number | null;
       impressionsPct: number | null;
       rows: GenerativeAiRow[];
+      /** True when the row cap was reached, so page or country rows may be incomplete. Totals are not affected. */
+      truncated: boolean;
     }
   | { status: "gsc_not_connected" | "validation_error" | "error"; message: string };
 
@@ -95,5 +97,6 @@ export async function getGenerativeAiPerformance(
     clicksPct: pctChange(totals.clicks, previousTotals?.clicks),
     impressionsPct: pctChange(totals.impressions, previousTotals?.impressions),
     rows,
+    truncated: dimRows.length >= MAX_ROWS,
   };
 }

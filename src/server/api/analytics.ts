@@ -294,6 +294,7 @@ async function generativeAiPerformance(projectId: string, i: z.infer<typeof scPe
   const notes = ["Clicks and impressions from AI Overviews and AI Mode; the overall figures already include them."];
   if (r.dataStatus === "no_data") notes.push("Google reported no generative AI impressions for this period.");
   if (period.from < GENERATIVE_AI_START) notes.push(`Data starts on ${GENERATIVE_AI_START}.`);
+  if (r.truncated) notes.push("Google returned the maximum number of rows, so the list may be incomplete. Totals are not affected.");
   if (!r.previousTotals) notes.push(`No comparison: the previous period starts before ${GENERATIVE_AI_START}.`);
   return {
     source: "google" as const,
@@ -310,7 +311,7 @@ async function generativeAiPerformance(projectId: string, i: z.infer<typeof scPe
     totalRowCount: rows.length,
     rows: rows.slice(i.offset, i.offset + i.limit),
     hasMore: i.offset + i.limit < rows.length,
-    truncated: false,
+    truncated: r.truncated,
   };
 }
 

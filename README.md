@@ -264,7 +264,10 @@ curl -fsSL https://seo.example.com/install.sh | AUTOSEO_AGENT_TOKEN=… bash -s 
 - Tokens never expire, are stored as SHA-256 only and are shown once. Reinstalling issues a new token.
 - Every job runs in a fresh CLI session in its own folder (default: temp dir), jobs run in parallel.
 - Updates itself on every deploy (releases are signed; the agent verifies the signature).
-- If no agent is online, tracking answers wait in the queue for up to 6 hours (same UTC day) instead of failing.
+- If no agent is online, tracking answers wait in the queue for up to 6 hours (same UTC day; weekly and
+  monthly projects: 3 days) instead of failing.
+  When the agent's plan hits its usage limit, answers wait for the reset the CLI names: the same UTC day for
+  daily projects, up to 3 days for weekly and monthly ones.
   Instance admins and the agent's owner get one email per outage when an agent has been offline for 30 minutes
   around the nightly run (23:30 to 01:30 UTC) or while answers wait for it.
 - **Lean** mode (default for shared/team work) runs the CLI without your personal settings, MCP servers or shell.

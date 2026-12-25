@@ -1,7 +1,7 @@
 import "server-only";
 import { and, asc, desc, eq, inArray, lt, max, sql } from "drizzle-orm";
 import { db } from "@/server/db/client";
-import { aiAnswers, aiRuns, projects, prompts } from "@/server/db/schema";
+import { aiAnswers, aiRuns, jobs, projects, prompts } from "@/server/db/schema";
 import { enqueueJob } from "@/server/jobs/queue";
 import { getSetting } from "@/server/settings";
 import { assertBudget, BudgetExceededError } from "@/server/usage";
@@ -11,7 +11,7 @@ import { answerPrompt, EngineUnavailableError, getEngineAvailability, type Answe
 import { expandPromptMarkets, marketTaskKey } from "./markets";
 import { activeWorkspaceSql } from "@/server/cloud/tenancy";
 import { JobDeferredError } from "@/server/jobs/types";
-import { agentWaitUntil } from "./agent-wait";
+import { agentWaitUntil, limitWaitUntil } from "./agent-wait";
 
 export type RunTrigger = "schedule" | "manual" | "prompt_added" | "api";
 
@@ -267,8 +267,10 @@ export async function processAnswerTask(
 
   // No local agent online (it restarts, sleeps or lost its network): wait for it instead of failing.
   if (!result && opts.queuedAt) {
-    const until = await agentWaitUntil(lastErr, { workspaceId: project.workspaceId, queuedAt: opts.queuedAt });
+    const until = await agentWaitUntil(lastErr, { workspaceId: project.workspaceId, queuedAt: opts.queuedAt, frequency: project.trackingFrequency });
     if (until) throw new JobDeferredError(`Waiting for a local agent: ${errorText(lastErr)}`, until);
+    const reset = limitWaitUntil(lastErr, { queuedAt: opts.queuedAt, frequency: project.trackingFrequency });
+    if (reset) throw new JobDeferredError(`Waiting for the usage limit to reset: ${errorText(lastErr)}`, reset);
   }
 
   const answerDate = utcDay();
@@ -421,8 +423,8 @@ export async function runDueProjects(): Promise<{ started: string[]; skipped: nu
   return { started, skipped };
 }
 
-/** Runs whose jobs never reported back (worker crash, cancelled jobs) are closed after 12h (answers may wait 6h for an agent). */
-async function closeStaleRuns() {
+/** Runs whose jobs never reported back (worker crash, cancelled jobs) are closed after 12h, unless answers still wait for an agent or a usage limit. */
+export async function closeStaleRuns() {
   const cutoff = new Date(Date.now() - 12 * 3600_000);
   await db
     .update(aiRuns)
@@ -431,7 +433,13 @@ async function closeStaleRuns() {
       finishedAt: new Date(),
       error: sql`COALESCE(${aiRuns.error}, 'Some tasks never finished (timed out).')`,
     })
-    .where(and(inArray(aiRuns.status, ["queued", "running"]), lt(aiRuns.createdAt, cutoff)));
+    .where(
+      and(
+        inArray(aiRuns.status, ["queued", "running"]),
+        lt(aiRuns.createdAt, cutoff),
+        sql`not exists (select 1 from ${jobs} where ${jobs.type} = 'ai.answer' and ${jobs.status} in ('queued', 'running') and ${jobs.payload}->>'runId' = ${aiRuns.id})`,
+      ),
+    );
 }
 
 export async function latestRuns(projectId: string, limit = 5) {

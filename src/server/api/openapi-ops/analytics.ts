@@ -69,7 +69,7 @@ export const analyticsOperations: OpenApiOperation[] = [
     operationId: "getSearchConsolePerformance",
     summary: "Search Console performance",
     description:
-      "Totals (clicks, impressions, CTR, position) vs the previous period and rows by query, page, country or date from the synced Google Search Console (or Bing Webmaster) data. 409 not_connected when the source isn't connected. Array params (intents, countries) may repeat or be comma-separated.",
+      "Totals (clicks, impressions, CTR, position) vs the previous period and rows by query, page, country or date from the synced Google Search Console (or Bing Webmaster) data. scope=generativeAi returns AI Overviews + AI Mode figures live from Google (dimension page, country or date; no queries or positions). 409 not_connected when the source isn't connected. Array params (intents, countries) may repeat or be comma-separated.",
     tag: "Search Console",
     scope: "read",
     query: scPerformanceInput,

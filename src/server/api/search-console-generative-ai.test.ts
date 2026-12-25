@@ -87,6 +87,21 @@ describe("search console generative AI scope", () => {
     expect(r).toMatchObject({ dataStatus: "no_data", rows: [], totals: { ctr: null } });
   });
 
+  it("treats a period with only zero rows as no_data, but keeps single zero days", async () => {
+    const days = (impressions: number[]) =>
+      http.httpJson.mockImplementation(async (_url: string, o: { body: { dimensions: string[] } }) =>
+        o.body.dimensions[0] === "date" ? { rows: impressions.map((n, i) => ({ keys: [`2026-06-${String(i + 1).padStart(2, "0")}`], clicks: 0, impressions: n, ctr: 0 })) } : {},
+      );
+    // Google fills days without impressions with zeros: 7 previous days, then 7 current days.
+    days([5, 5, 5, 5, 5, 5, 5, 0, 0, 0, 0, 0, 0, 0]);
+    for (const dimension of ["page", "date"]) expect(await run({ dimension })).toMatchObject({ dataStatus: "no_data", totals: { impressions: 0, ctr: null } });
+
+    days([0, 0, 0, 0, 0, 0, 0, 0, 4, 0, 0, 0, 0, 0]);
+    const r = await run({ dimension: "date" });
+    expect(r).toMatchObject({ dataStatus: "ok", totals: { impressions: 4 }, changes: { clicksPct: null, impressionsPct: null } });
+    expect(r.rows).toHaveLength(7);
+  });
+
   it("does not compare with a period that starts before the first day of data", async () => {
     const r = await run({ startDate: "2026-05-18", endDate: "2026-05-24" });
     expect(bodies()[0]).toMatchObject({ startDate: "2026-05-18" });

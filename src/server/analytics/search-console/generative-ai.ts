@@ -22,7 +22,7 @@ export type GenerativeAiResult =
   | {
       status: "ok";
       siteUrl: string;
-      /** no_data = Google returned no rows for the period, i.e. no generative AI impressions reported. */
+      /** no_data = no generative AI impressions reported for the period: Google returned no rows, or only date rows with zeros. */
       dataStatus: "ok" | "no_data";
       totals: GenerativeAiTotals;
       /** Null when the previous period starts before GENERATIVE_AI_START and so cannot be compared. */
@@ -91,7 +91,7 @@ export async function getGenerativeAiPerformance(
   return {
     status: "ok",
     siteUrl,
-    dataStatus: current.length || dimRows.length ? "ok" : "no_data",
+    dataStatus: [...current, ...dimRows].some((r) => r.impressions > 0) ? "ok" : "no_data",
     totals,
     previousTotals,
     clicksPct: pctChange(totals.clicks, previousTotals?.clicks),

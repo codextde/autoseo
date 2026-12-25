@@ -1150,7 +1150,9 @@ async function runCliTask(opts) {
       return runCliTask({ ...opts, noSchema: true, filePrefix: `${filePrefix}retry-` });
     }
     const machineIssue = classifyCliError(runtime, err);
-    return { ...base, status: "failed", error: err, model: r.model, usage: r.usage, retryable: !!machineIssue };
+    const resetsAt = limitResetAt(err);
+    const error = resetsAt ? `${err} [resets ${resetsAt.toISOString()}]` : err;
+    return { ...base, status: "failed", error, model: r.model, usage: r.usage, retryable: !!machineIssue };
   }
   const text = r.text ?? "";
   let json;
@@ -1161,6 +1163,21 @@ async function runCliTask(opts) {
 }
 
 const cliWarnings = new Map();
+
+/**
+ * When a Codex usage limit ends ("… try again at Dec 27th, 2026 1:07 AM." or "… at 3:05 PM."), or null.
+ * The CLI prints the time in this machine's time zone, so only the agent can turn it into an exact one.
+ */
+export function limitResetAt(err, now = new Date()) {
+  if (!/usage limit/i.test(err)) return null;
+  const m = err.match(/try again at (?:([A-Z][a-z]{2}) (\d{1,2})(?:st|nd|rd|th)?, (\d{4}),? )?(\d{1,2}:\d{2} [AP]M)/i);
+  if (!m) return null;
+  const day = m[1] ? `${m[1]} ${m[2]}, ${m[3]}` : now.toDateString();
+  const at = new Date(`${day} ${m[4]}`);
+  if (Number.isNaN(at.getTime())) return null;
+  if (!m[1] && at < now) at.setDate(at.getDate() + 1);
+  return at;
+}
 
 /**
  * Failures caused by this machine's CLI setup (not logged in, usage limit, overloaded) are retried on

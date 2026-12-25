@@ -75,7 +75,7 @@ export async function alertLongOfflineAgents(now = new Date()): Promise<number> 
       body:
         `Last check-in: ${lastSeen} UTC.\n` +
         (waiting
-          ? `${waiting} AI answer jobs are waiting for a local agent. They run as soon as an agent is back and fail after 6 hours.`
+          ? `${waiting} AI answer jobs are waiting for a local agent. They run as soon as an agent is back and fail after 6 hours (weekly and monthly projects: 3 days).`
           : "The nightly tracking run starts shortly after midnight UTC and needs an online agent.") +
         "\n\nCheck that the machine is awake, online and that the agent service is running.",
       cta: { label: "Open the agent", url: appUrl(`/agents/${agent.id}`) },

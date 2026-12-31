@@ -374,6 +374,27 @@ function killTree(child, signal = "SIGTERM") {
   }
 }
 
+/**
+ * A CLI can deliver its complete result and then hang on exit (macOS: a stuck fseventsd blocks it for good).
+ * Call the returned function on every output after the result: once the CLI has been silent for `ms`,
+ * it is killed and `done` runs, so the result isn't lost to the job timeout.
+ */
+export function stopIfLingering(child, done, ms = 5_000) {
+  let timer = null;
+  const clear = () => clearTimeout(timer);
+  child.once("close", clear);
+  child.once("error", clear);
+  return () => {
+    clear();
+    timer = setTimeout(() => {
+      killTree(child, "SIGKILL");
+      child.stdout?.destroy();
+      child.stderr?.destroy();
+      done();
+    }, ms);
+  };
+}
+
 /* ───────────────────────────── CLI detection ───────────────────────────── */
 
 function extraPathDirs() {
@@ -1088,6 +1109,11 @@ async function runCliTask(opts) {
     }, limitMs);
     let buf = "";
     let errTail = "";
+    const lingering = stopIfLingering(child, () => {
+      clearTimeout(timer);
+      log.debug(`${runtime} did not exit after its result — stopped it`);
+      resolve({ code: 0, errTail });
+    });
     child.stdout.on("data", (d) => {
       rawOut.write(d);
       buf += d.toString("utf8");
@@ -1097,6 +1123,7 @@ async function runCliTask(opts) {
         buf = buf.slice(i + 1);
         if (line) parser.line(line);
       }
+      if (parser.finished) lingering();
     });
     child.stderr.on("data", (d) => {
       rawErr.write(d);
@@ -1215,6 +1242,7 @@ class ClaudeStream {
     this.emit = onEvent ?? null;
     this.text = null;
     this.lastAssistantText = "";
+    this.finished = false;
     this.model = null;
     this.citations = [];
     this.error = null;
@@ -1310,6 +1338,7 @@ class ClaudeStream {
         if (typeof r.url === "string" && r.code >= 200 && r.code < 400) this.citations.push({ url: r.url });
       }
     } else if (ev.type === "result") {
+      this.finished = true;
       this.usage = { ...(ev.usage ?? {}), total_cost_usd: ev.total_cost_usd, num_turns: ev.num_turns, duration_api_ms: ev.duration_api_ms };
       if (ev.structured_output !== undefined && ev.structured_output !== null) this.structured = ev.structured_output;
       if (ev.is_error || (ev.subtype && ev.subtype !== "success")) {

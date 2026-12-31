@@ -1159,7 +1159,7 @@ async function runCliTask(opts) {
     return { ...base, status: "cancelled", error: entry.cancelled };
   }
   if (exit.spawnError) return { ...base, status: "failed", error: `Could not start ${runtime}: ${exit.spawnError}`, retryable: true };
-  if (exit.timedOut) return { ...base, status: "timeout", error: `Timed out after ${Math.round(limitMs / 1000)}s` };
+  if (exit.timedOut && !parser.finished) return { ...base, status: "timeout", error: `Timed out after ${Math.round(limitMs / 1000)}s` };
 
   const r = parser.result();
   if (runtime === "codex" && cli.caps.outputLast) {
@@ -1236,7 +1236,7 @@ function toolResultText(content) {
  * Pretty-prints Claude Code stream-json events (live terminal) and collects the result. With
  * `onEvent` it also emits structured chat events (text/thinking deltas, tool calls/results).
  */
-class ClaudeStream {
+export class ClaudeStream {
   constructor(out, onEvent) {
     this.out = out;
     this.emit = onEvent ?? null;

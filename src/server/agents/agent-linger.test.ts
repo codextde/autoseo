@@ -1,6 +1,6 @@
 import { spawn } from "node:child_process";
 import { describe, expect, it } from "vitest";
-import { stopIfLingering } from "../../../agent/agent.mjs";
+import { ClaudeStream, stopIfLingering } from "../../../agent/agent.mjs";
 
 /** Starts a fake CLI; resolves with how it ended and how long that took after its first output. */
 function run(script: string, ms: number) {
@@ -29,8 +29,17 @@ describe("stopIfLingering", () => {
   });
 
   it("waits again while output keeps coming", async () => {
-    const r = await run(`let n = 0; const t = setInterval(() => { console.log("more"); if (++n === 6) clearInterval(t); }, 200); setInterval(() => {}, 1000)`, 900);
+    const r = await run(`let n = 0; const t = setInterval(() => { console.log("more"); if (++n === 6) clearInterval(t); }, 200); setInterval(() => {}, 1000)`, 2000);
     expect(r.via).toBe("lingered");
-    expect(r.tookMs).toBeGreaterThan(1700);
+    expect(r.tookMs).toBeGreaterThan(2400);
+  });
+
+  it("only counts as finished once Claude's final result is in", () => {
+    const stream = new ClaudeStream(() => {}, null);
+    stream.line(JSON.stringify({ type: "assistant", message: { content: [{ type: "text", text: "ok" }] } }));
+    expect(stream.finished).toBe(false);
+    stream.line(JSON.stringify({ type: "result", subtype: "success", result: "ok" }));
+    expect(stream.finished).toBe(true);
+    expect(stream.result().text).toBe("ok");
   });
 });

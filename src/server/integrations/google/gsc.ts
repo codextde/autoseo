@@ -21,6 +21,8 @@ export type GscQueryBody = {
   dataState?: "all" | "final";
   filters?: GscFilter[];
   aggregationType?: "auto" | "byPage" | "byProperty";
+  /** "generativeAi" = AI Overviews + AI Mode only (no query dimension, no position). Omitted = overall. */
+  scope?: "overall" | "generativeAi";
 };
 
 export async function gscListSites(accessToken: string): Promise<GscSite[]> {
@@ -42,6 +44,7 @@ export async function gscQuery(accessToken: string, siteUrl: string, body: GscQu
   };
   if (body.startRow && body.startRow > 0) payload.startRow = body.startRow;
   if (body.aggregationType) payload.aggregationType = body.aggregationType;
+  if (body.scope) payload.scope = body.scope;
   if (body.filters?.length) {
     payload.dimensionFilterGroups = [
       {

@@ -11,6 +11,7 @@ import {
   hasScData,
   type ScSource,
 } from "@/server/analytics/search-console/queries";
+import { GENERATIVE_AI_START, getGenerativeAiPerformance } from "@/server/analytics/search-console/generative-ai";
 import { QUERY_INTENTS } from "@/server/analytics/search-console/classify";
 import {
   Ga4ReportError,
@@ -220,6 +221,12 @@ export const scPeriodShape = {
 
 export const scPerformanceInput = z.object({
   ...scPeriodShape,
+  scope: z
+    .enum(["overall", "generativeAi"])
+    .default("overall")
+    .describe(
+      `overall = all Google Search traffic (includes AI features). generativeAi = only AI Overviews + AI Mode, read live from Google (source google, dimension page/country/date, from ${GENERATIVE_AI_START}; no queries, no position).`,
+    ),
   dimension: z.enum(["query", "page", "country", "date"]).default("query").describe("Row dimension."),
   search: z.string().trim().max(200).optional().describe("Substring filter on the query (query dimension) or page URL (page dimension)."),
   page: z.string().trim().max(2048).optional().describe("Only queries that led to this exact page URL (query dimension)."),
@@ -260,7 +267,56 @@ async function assertScAvailable(projectId: string, source: ScSource) {
 
 const round = (v: number | null, d = 2) => (v == null ? null : Math.round(v * 10 ** d) / 10 ** d);
 
+/** Google reports neither queries nor positions for generative AI features: reject instead of returning empty or zero values. */
+function assertGenerativeAiInput(i: z.infer<typeof scPerformanceInput>) {
+  if (i.source !== "google") throw new ApiError("validation_error", 'scope "generativeAi" is only available with source "google".');
+  if (i.dimension === "query")
+    throw new ApiError("validation_error", 'Google does not report queries for generative AI features. Use dimension "page", "country" or "date" with scope "generativeAi".');
+  if (i.minPosition !== undefined || i.maxPosition !== undefined)
+    throw new ApiError("validation_error", "Google does not report positions for generative AI features. Remove minPosition/maxPosition.");
+  if (i.view !== "all" || i.intents?.length || i.countries?.length)
+    throw new ApiError("validation_error", 'view, intents and countries are query filters and not available with scope "generativeAi".');
+}
+
+async function generativeAiPerformance(projectId: string, i: z.infer<typeof scPerformanceInput>) {
+  assertGenerativeAiInput(i);
+  const dimension = i.dimension as "page" | "country" | "date";
+  const period = resolveScPeriod(i);
+  const r = await getGenerativeAiPerformance(projectId, period, { dimension, page: i.page });
+  if (r.status !== "ok") {
+    const code: ApiErrorCode = r.status === "validation_error" ? "validation_error" : r.status === "gsc_not_connected" ? "not_connected" : "upstream_error";
+    throw new ApiError(code, r.message, { source: "google", scope: "generativeAi", status: r.status });
+  }
+  const search = dimension === "page" ? i.search?.toLowerCase() : undefined;
+  const rows: Record<string, unknown>[] = r.rows
+    .filter((x) => x.impressions >= (i.minImpressions ?? 0) && (!search || x.key.toLowerCase().includes(search)))
+    .map((x) => ({ [dimension]: x.key, clicks: x.clicks, impressions: x.impressions, ctr: round(x.ctr) }));
+  const notes = ["Clicks and impressions from AI Overviews and AI Mode; the overall figures already include them."];
+  if (r.dataStatus === "no_data") notes.push("Google reported no generative AI impressions for this period.");
+  if (period.from < GENERATIVE_AI_START) notes.push(`Data starts on ${GENERATIVE_AI_START}.`);
+  if (r.truncated) notes.push("Google returned the maximum number of rows, so the list may be incomplete. Totals are not affected.");
+  if (!r.previousTotals) notes.push(`No comparison: the previous period starts before ${GENERATIVE_AI_START}.`);
+  return {
+    source: "google" as const,
+    scope: "generativeAi" as const,
+    site: r.siteUrl as string | null,
+    dataStatus: r.dataStatus,
+    period: { from: period.from, to: period.to, days: period.days, previous: { from: period.prevFrom, to: period.prevTo } },
+    totals: { ...r.totals, ctr: round(r.totals.ctr) },
+    previousTotals: r.previousTotals && { ...r.previousTotals, ctr: round(r.previousTotals.ctr) },
+    changes: { clicksPct: round(r.clicksPct, 1), impressionsPct: round(r.impressionsPct, 1) },
+    notes,
+    dimension,
+    rowCount: Math.min(i.limit, Math.max(0, rows.length - i.offset)),
+    totalRowCount: rows.length,
+    rows: rows.slice(i.offset, i.offset + i.limit),
+    hasMore: i.offset + i.limit < rows.length,
+    truncated: r.truncated,
+  };
+}
+
 export async function searchConsolePerformance(projectId: string, i: z.infer<typeof scPerformanceInput>) {
+  if (i.scope === "generativeAi") return generativeAiPerformance(projectId, i);
   const conn = await assertScAvailable(projectId, i.source);
   const period = resolveScPeriod(i);
   const overview = await getScOverview(projectId, i.source, period);

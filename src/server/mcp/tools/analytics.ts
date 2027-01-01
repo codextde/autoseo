@@ -133,6 +133,7 @@ export const analyticsTools = [
     input: z.object({
       projectId: projectIdInput,
       source: scShape.source,
+      scope: scShape.scope,
       dimension: scShape.dimension,
       timeframeDays: z.number().int().min(1).max(486).optional().describe(scShape.timeframeDays.description ?? ""),
       startDate: scShape.startDate,
@@ -153,6 +154,20 @@ export const analyticsTools = [
     async handler(args, ctx) {
       const p = await toolProject(ctx, args.projectId);
       const r = await searchConsolePerformance(p.id, scPerformanceInput.parse(withoutProjectId(args)));
+      if ("scope" in r) {
+        const t = r.totals;
+        const head =
+          r.dataStatus === "no_data"
+            ? "no generative AI impressions reported"
+            : `${t.clicks} clicks (${r.changes.clicksPct ?? "—"}%), ${t.impressions} impressions (${r.changes.impressionsPct ?? "—"}%), CTR ${t.ctr ?? "—"}%`;
+        const cols = [r.dimension, "clicks", "impressions", "ctr"].map(
+          (c) => [c === "ctr" ? "CTR %" : c, (x: Record<string, unknown>) => x[c]] as [string, (row: Record<string, unknown>) => unknown],
+        );
+        return {
+          text: `Google Search Console, generative AI features (AI Overviews + AI Mode)${r.site ? ` ${r.site}` : ""} — ${r.period.from} → ${r.period.to}: ${head}.\n${r.notes.join(" ")}${r.rows.length ? `\n\n${mdTable(r.rows, cols)}` : ""}`,
+          data: { projectId: p.id, ...r, url: `${ctx.baseUrl}/p/${p.id}/analytics/search-console` },
+        };
+      }
       const cols: [string, (row: Record<string, unknown>) => unknown][] =
         r.dimension === "query"
           ? [

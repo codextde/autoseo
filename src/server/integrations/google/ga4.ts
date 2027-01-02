@@ -241,7 +241,7 @@ export function normalizeGa4Report(req: Ga4ReportRequest, raw: RawReport): Ga4Re
 
 export async function ga4RunReport(accessToken: string, propertyId: string, req: Ga4ReportRequest): Promise<Ga4Report> {
   const body: Record<string, unknown> = {
-    dateRanges: req.dateRanges,
+    dateRanges: req.dateRanges.map(({ startDate, endDate }) => ({ startDate, endDate })),
     dimensions: (req.dimensions ?? []).map((name) => ({ name })),
     metrics: req.metrics.map((name) => ({ name })),
     limit: String(Math.max(1, Math.min(250_000, req.limit ?? 10_000))),

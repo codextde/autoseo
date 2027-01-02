@@ -4,6 +4,7 @@ import { db } from "@/server/db/client";
 import { aiAnswers, aiRuns, jobs, projects, prompts } from "@/server/db/schema";
 import { enqueueJob } from "@/server/jobs/queue";
 import { getSetting } from "@/server/settings";
+import { AGENT_SLOT_WAIT_MS } from "@/server/agents/dispatch";
 import { assertBudget, BudgetExceededError } from "@/server/usage";
 import { DataForSeoError, DataForSeoNotConfiguredError } from "@/server/dataforseo/client";
 import { getEngine, type EngineId } from "@/lib/engines";
@@ -256,6 +257,7 @@ export async function processAnswerTask(
         prompt: prompt.text,
         country,
         language: prompt.language,
+        queueWaitMs: AGENT_SLOT_WAIT_MS,
         project: { id: project.id, workspaceId: project.workspaceId, name: project.name, domain: project.domain },
       });
     } catch (err) {

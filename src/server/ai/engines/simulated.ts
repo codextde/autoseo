@@ -75,6 +75,7 @@ async function viaRouter(req: AnswerRequest): Promise<AnswerResult> {
     webSearch: true,
     userLocation: { country: isoCountry(req.country) },
     agentMode: "lean",
+    agentQueueWaitMs: req.queueWaitMs,
     projectId: req.project.id,
     workspaceId: req.project.workspaceId,
     userId: req.userId ?? null,

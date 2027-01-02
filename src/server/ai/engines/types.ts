@@ -44,6 +44,8 @@ export type AnswerRequest = {
   project: AnswerProject;
   /** Force a provider (otherwise resolved from Admin → AI engines). */
   provider?: EngineProvider;
+  /** Background runs: how long a local agent job may wait for a free slot before its timeout starts. */
+  queueWaitMs?: number;
   userId?: string | null;
 };
 

@@ -31,6 +31,11 @@ export type AgentLlmTask = {
    */
   mode?: "lean" | "full";
   timeoutMs: number;
+  /**
+   * Background work: how long the job may wait for a free slot. `timeoutMs` then starts when an agent
+   * takes the job. Omitted → `timeoutMs` covers the wait and the run (someone is waiting for the answer).
+   */
+  queueWaitMs?: number;
   projectId?: string | null;
   workspaceId?: string | null;
   userId?: string | null;
@@ -50,6 +55,16 @@ export type AgentLlmResult = {
 const ONLINE_GRACE_MS = 4_000;
 /** Without API fallback, queued work may wait for a busy agent much longer than with one. */
 const PICKUP_TIMEOUT_WITH_FALLBACK_MS = 45_000;
+/** The agent stops the CLI at the job's timeout itself; leave it time to report the result. */
+const REPORT_GRACE_MS = 15_000;
+/** `queueWaitMs` for tracking work: answer and analysis jobs outnumber the agent's slots. */
+export const AGENT_SLOT_WAIT_MS = 15 * 60_000;
+
+/** When the dispatcher stops waiting for a job that may wait `queueWaitMs` for a slot and then run for `runMs`. */
+function jobDeadline(job: { assignedAt: Date | null }, opts: { queuedAt: number; runMs: number; queueWaitMs?: number }): number {
+  if (opts.queueWaitMs === undefined) return opts.queuedAt + opts.runMs;
+  return job.assignedAt ? job.assignedAt.getTime() + opts.runMs + REPORT_GRACE_MS : opts.queuedAt + opts.queueWaitMs;
+}
 
 type Eligibility = {
   runtime?: AgentRuntime | "any";
@@ -155,7 +170,9 @@ export async function dispatchAgentLlm(task: AgentLlmTask): Promise<AgentLlmResu
   const settings = await getSetting("agents");
   if (!settings.enabled) return null;
   const startedAt = Date.now();
-  const deadline = startedAt + Math.max(10_000, task.timeoutMs);
+  const runMs = Math.max(10_000, task.timeoutMs);
+  const waitOpts = { queuedAt: startedAt, runMs, queueWaitMs: task.queueWaitMs };
+  const pickupDeadline = jobDeadline({ assignedAt: null }, waitOpts);
   const kind = task.webSearch ? "web-search" : "llm";
   const workspaceId = task.workspaceId ?? (task.projectId ? await projectWorkspace(task.projectId) : null);
   const runtime = task.runtime ?? "any";
@@ -172,13 +189,13 @@ export async function dispatchAgentLlm(task: AgentLlmTask): Promise<AgentLlmResu
     online = await countEligibleOnline(eligibility);
   }
   if (!online) return null;
-  const fallback = await hasApiFallback();
+  const fallback = task.queueWaitMs === undefined && (await hasApiFallback());
   // Every eligible agent is busy updating/stopping: answer via API right away when possible.
   if (fallback && !(await countEligibleOnline({ ...eligibility, readyOnly: true }))) return null;
 
   // 2) Enqueue. Pickup expiry keeps callers from waiting forever behind a saturated agent when an
   //    API provider could answer instead.
-  const pickupMs = fallback ? Math.min(PICKUP_TIMEOUT_WITH_FALLBACK_MS, deadline - Date.now()) : deadline - Date.now();
+  const pickupMs = fallback ? Math.min(PICKUP_TIMEOUT_WITH_FALLBACK_MS, pickupDeadline - Date.now()) : pickupDeadline - Date.now();
   const job = await createAgentJob({
     kind,
     purpose: task.purpose,
@@ -194,7 +211,7 @@ export async function dispatchAgentLlm(task: AgentLlmTask): Promise<AgentLlmResu
     workspaceId,
     projectId: task.projectId ?? null,
     userId: task.userId ?? null,
-    timeoutMs: Math.min(deadline - Date.now(), settings.jobTimeoutMinutes * 60_000),
+    timeoutMs: Math.min(task.queueWaitMs === undefined ? pickupDeadline - Date.now() : runMs, settings.jobTimeoutMinutes * 60_000),
     expiresAt: new Date(Date.now() + Math.max(5_000, pickupMs)),
   });
 
@@ -214,10 +231,11 @@ export async function dispatchAgentLlm(task: AgentLlmTask): Promise<AgentLlmResu
       };
     }
     if (row.status === "failed" && !row.assignedAt && row.error === "No agent picked up the job in time") return null;
+    if (row.status === "timeout" && task.queueWaitMs !== undefined) return null;
     if (row.status === "failed" || row.status === "timeout" || row.status === "cancelled") {
       throw new AgentJobError(`Local agent ${row.status === "failed" ? "failed" : row.status === "timeout" ? "timed out" : "job was cancelled"}: ${row.error ?? row.status}`, row.id, row.status);
     }
-    const remaining = deadline - Date.now();
+    const remaining = jobDeadline(row, waitOpts) - Date.now();
     if (remaining <= 0) {
       await requestJobCancel(job.id, null, "The caller stopped waiting (timeout)");
       return null;

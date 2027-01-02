@@ -1,5 +1,6 @@
 import "server-only";
 import { z } from "zod";
+import { AGENT_SLOT_WAIT_MS } from "@/server/agents/dispatch";
 import { runLlm } from "@/server/ai/llm";
 import { getEngine } from "@/lib/engines";
 import { getCountry } from "@/lib/countries";
@@ -117,6 +118,7 @@ Return empty arrays when nothing applies.`;
     schema: answerAnalysisSchema,
     effort: "low",
     maxTokens: 8000,
+    agentQueueWaitMs: AGENT_SLOT_WAIT_MS,
     projectId: input.projectId,
     workspaceId: input.workspaceId,
   });

@@ -29,6 +29,8 @@ export type LlmRequest<S extends z.ZodType | undefined = undefined> = {
   maxTokens?: number;
   effort?: "low" | "medium" | "high" | "xhigh" | "max";
   timeoutMs?: number;
+  /** Background work on a local agent: wait this long for a free slot, `timeoutMs` starts after that. Ignored when an API key can answer instead. */
+  agentQueueWaitMs?: number;
   projectId?: string | null;
   workspaceId?: string | null;
   userId?: string | null;
@@ -99,6 +101,7 @@ async function viaAgent<S extends z.ZodType | undefined>(req: LlmRequest<S>, tim
     runtime: req.runtime ?? "any",
     mode: req.agentMode,
     timeoutMs,
+    queueWaitMs: req.agentQueueWaitMs,
     projectId: req.projectId,
     workspaceId: req.workspaceId,
     userId: req.userId,
@@ -322,7 +325,8 @@ export async function runLlm<S extends z.ZodType | undefined = undefined>(req: L
 
   if (route !== "api" && (ai.preferLocalAgent || route === "agent")) {
     try {
-      const res = await viaAgent(req, req.timeoutMs ?? ai.agentTimeoutSeconds * 1000);
+      const apiFallback = !!(ai.anthropicApiKey || ai.openaiApiKey || ai.openrouterApiKey);
+      const res = await viaAgent(apiFallback ? { ...req, agentQueueWaitMs: undefined } : req, req.timeoutMs ?? ai.agentTimeoutSeconds * 1000);
       if (res) return res;
     } catch (err) {
       errors.push(`agent: ${err instanceof Error ? err.message : String(err)}`);

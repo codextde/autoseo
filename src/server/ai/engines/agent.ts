@@ -31,6 +31,7 @@ At the very end add a line "Sources:" followed by one markdown bullet per source
     webSearch: true,
     runtime: engine.agentRuntime,
     timeoutMs: Math.max(60_000, ai.agentTimeoutSeconds * 1000),
+    queueWaitMs: req.queueWaitMs,
     projectId: req.project.id,
     workspaceId: req.project.workspaceId,
     userId: req.userId ?? null,

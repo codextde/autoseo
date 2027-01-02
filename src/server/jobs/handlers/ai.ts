@@ -42,7 +42,8 @@ defineJob<{ runId?: string | null; promptId: string; engine: string; country?: s
   type: "ai.answer",
   concurrency: 4,
   retryable: false,
-  timeoutMs: 12 * 60_000,
+  // Two attempts of up to 15 min in the agent's queue plus the agent timeout each.
+  timeoutMs: 45 * 60_000,
   run: async (p, ctx) => {
     const result = await processAnswerTask(p, { queuedAt: ctx.job.createdAt });
     ctx.log("answered", p.engine, result);
@@ -54,8 +55,8 @@ defineJob<{ runId?: string | null; promptId: string; engine: string; country?: s
 defineJob<{ answerId: string; llm?: boolean }>({
   type: "ai.analyze",
   concurrency: 2,
-  // Local agent first (up to Admin → agent timeout), then API fallback.
-  timeoutMs: 20 * 60_000,
+  // Local agent first (up to 15 min in its queue + Admin → agent timeout), then API fallback.
+  timeoutMs: 30 * 60_000,
   run: async (p) => {
     const [exists] = await db.select({ id: aiAnswers.id }).from(aiAnswers).where(eq(aiAnswers.id, p.answerId)).limit(1);
     if (!exists) return { skipped: "answer_deleted" };
